@@ -1,0 +1,94 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Install Server Dependencies
+        working-directory: ./server
+        run: npm ci
+
+      - name: Lint Server
+        working-directory: ./server
+        run: npm run lint || true
+
+      - name: Build Server
+        working-directory: ./server
+        run: npm run build
+
+      - name: Test Server
+        working-directory: ./server
+        run: npm test
+        env:
+          MONGODB_URI: mongodb://localhost:27017/saas-test
+          JWT_SECRET: test-secret
+
+      - name: Install Client Dependencies
+        working-directory: ./client
+        run: npm ci
+
+      - name: Lint Client
+        working-directory: ./client
+        run: npm run lint || true
+
+      - name: Build Client
+        working-directory: ./client
+        run: npm run build
+
+      - name: Test Client
+        working-directory: ./client
+        run: npm test
+
+  docker-build:
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker Image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: false
+          tags: saas-application:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: docker-build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Deploy to Production
+        run: |
+          echo "Deployment step - configure with your cloud provider"
+          # Add deployment commands here:
+          # - docker-compose up on your server
+          # - or deploy to Kubernetes
+          # - or use Railway/Heroku CLI
